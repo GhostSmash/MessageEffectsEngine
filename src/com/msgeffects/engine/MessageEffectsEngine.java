@@ -65,6 +65,15 @@ public class MessageEffectsEngine {
     public static final int EFFECT_CUSTOM_COLOR = 7;
 
     /**
+     * Результат декодирования эффекта из текста сообщения.
+     */
+    public static class DecodedEffect {
+        public int effectId;
+        public int colorRgb;
+        public String displayText;
+    }
+
+    /**
      * Кодирует эффект в невидимый префикс перед текстом сообщения.
      *
      * @param text     исходный текст сообщения
