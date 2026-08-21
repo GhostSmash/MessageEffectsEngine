@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
  */
 public class MessageEffectsEngine {
 
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
 
     private static final char ZW_ZERO = '\u200B'; // zero width space -> bit 0
     private static final char ZW_ONE = '\u200C';  // zero width non-joiner -> bit 1
@@ -158,6 +158,29 @@ public class MessageEffectsEngine {
         result.colorRgb = colorRgb;
         result.displayText = rest;
         return result;
+    }
+
+    /**
+     * Строковая обёртка над decodeEffect() для вызова через Python/Chaquopy
+     * reflection — возвращает "effectId|colorRgb|displayText" одной строкой
+     * вместо кастомного объекта DecodedEffect.
+     *
+     * ПРИЧИНА: Chaquopy не может автоматически создать Python-обёртку для
+     * объекта кастомного класса, возвращённого через сырой Method.invoke()
+     * reflection (особенно для классов, загруженных динамически через
+     * InMemoryDexClassLoader — Chaquopy не знает о них заранее). Наблюдалась
+     * ошибка "cannot create ...$DecodedEffect proxy from ... instance".
+     * String, напротив, конвертируется Chaquopy надёжно и без исключений в
+     * любом случае — это самый простой достоверно рабочий формат обмена
+     * данными между Java (загруженным через DEX) и Python-стороной.
+     *
+     * Разделитель "|" безопасен, т.к. displayText идёт последним полем и
+     * может содержать "|" сам по себе — сплит по первым двум "|" делается
+     * на Python-стороне через split("|", 2), а не split("|") без лимита.
+     */
+    public static String decodeEffectAsString(String text) {
+        DecodedEffect d = decodeEffect(text);
+        return d.effectId + "|" + d.colorRgb + "|" + d.displayText;
     }
 
     /**
@@ -478,6 +501,33 @@ public class MessageEffectsEngine {
         if (repeatedCharsCount >= n * 0.5) score += 2;
 
         return Math.min(10, score);
+    }
+
+    /**
+     * Обёртка над computeSpamScore() для вызова через Python/Chaquopy
+     * reflection — принимает java.util.List<Long>/List<String> вместо
+     * примитивных массивов long[]/String[].
+     *
+     * ПРИЧИНА: создание примитивного Java-массива (long[]) из Python-кода
+     * через сырой reflection не имеет прямого подтверждённого пути в
+     * Chaquopy API (jclass("long[]") — не тот синтаксис, это не имя класса).
+     * java.util.ArrayList, напротив, создаётся и заполняется из Python
+     * тривиально (jclass("java.util.ArrayList")() + .add(item)), и
+     * Chaquopy надёжно конвертирует Long/String элементы при добавлении.
+     */
+    public static int computeSpamScoreFromLists(java.util.List<Long> timestamps, java.util.List<String> texts) {
+        if (timestamps == null || texts == null) return 0;
+        int n = Math.min(timestamps.size(), texts.size());
+        if (n == 0) return 0;
+
+        long[] tsArray = new long[n];
+        String[] txtArray = new String[n];
+        for (int i = 0; i < n; i++) {
+            Long ts = timestamps.get(i);
+            tsArray[i] = ts != null ? ts : 0L;
+            txtArray[i] = texts.get(i);
+        }
+        return computeSpamScore(tsArray, txtArray);
     }
 
     private static boolean hasRepeatedChars(String s) {
